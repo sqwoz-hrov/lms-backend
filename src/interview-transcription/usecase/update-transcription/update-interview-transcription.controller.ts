@@ -1,11 +1,10 @@
-import { Body, Controller, HttpCode, HttpStatus, Param, Patch, Put, Req } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Param, Put, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { RequestWithUser } from '../../../common/interface/request-with-user.interface';
 import { Roles } from '../../../common/nest/decorators/roles.decorator';
 import { Route } from '../../../common/nest/decorators/route.decorator';
 import { InterviewTranscriptionResponseDto } from '../../dto/interview-transcription-response.dto';
 import { GetInterviewTranscriptionDto } from '../../dto/get-interview-transcription.dto';
-import { RenameInterviewTranscriptionDto } from '../../dto/rename-interview-transcription.dto';
 import { UpdateInterviewTranscriptionDto } from '../../dto/update-interview-transcription.dto';
 import { UpdateInterviewTranscriptionUsecase } from './update-interview-transcription.usecase';
 
@@ -42,19 +41,5 @@ export class UpdateInterviewTranscriptionController {
 		@Req() req: RequestWithUser,
 	): Promise<InterviewTranscriptionResponseDto> {
 		return await this.usecase.execute({ params, body, user: req.user });
-	}
-
-	@Route({
-		summary: 'Изменяет название транскрибации интервью',
-		requestBodyType: RenameInterviewTranscriptionDto,
-	})
-	@Patch(':transcription_id/name')
-	@HttpCode(HttpStatus.NO_CONTENT)
-	async rename(
-		@Param() params: GetInterviewTranscriptionDto,
-		@Body() body: RenameInterviewTranscriptionDto,
-		@Req() req: RequestWithUser,
-	): Promise<void> {
-		await this.usecase.rename(params.transcription_id, body.name, req.user);
 	}
 }

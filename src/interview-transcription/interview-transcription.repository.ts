@@ -182,15 +182,6 @@ export class InterviewTranscriptionRepository {
 			.executeTakeFirst();
 	}
 
-	async updateName(id: string, name: string | null): Promise<InterviewTranscription | undefined> {
-		return await this.connection
-			.updateTable('interview_transcription')
-			.set({ name, updated_at: new Date() })
-			.where('id', '=', id)
-			.returningAll()
-			.executeTakeFirst();
-	}
-
 	async touch(id: string): Promise<InterviewTranscription | undefined> {
 		return await this.connection
 			.updateTable('interview_transcription')

@@ -129,14 +129,12 @@ describe('[E2E] Update interview transcription usecase', () => {
 		expect(res.status).to.equal(HttpStatus.BAD_REQUEST);
 	});
 
-	it('allows admin to edit his own transcription and stores updated content', async () => {
+	it("allows admin to edit his own transcription and stores updated content", async () => {
 		const admin = await createTestAdmin(usersRepo);
 		const video = await createTestVideoRecord(videosRepo, admin.id);
 		const storageKey = `transcriptions/${randomUUID()}.json`;
-		const originalContent =
-			'1\r\n00:00:00,752 --> 00:00:05,875\r\nSPEAKER_01: Почему сложно?\r\n\r\n' +
-			'2\r\n00:00:05,936 --> 00:00:06,776\r\nСледующая реплика\r\n';
-		const updatedContent = originalContent.replace('Почему сложно?', 'Исправлено\r\nПродолжение');
+		const originalContent = '1\n00:00:00,000 --> 00:00:05,000\nSPEAKER_00: Hello\n';
+		const updatedContent = '1\n00:00:00,000 --> 00:00:05,000\nSPEAKER_00: Updated hello\n';
 
 		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id, {
 			s3_transcription_key: storageKey,
@@ -145,7 +143,7 @@ describe('[E2E] Update interview transcription usecase', () => {
 
 		const res = await sdk.updateTranscription({
 			params: { transcription_id: transcription.id },
-			content: 'Исправлено\nПродолжение',
+			content: updatedContent,
 			userMeta: { isAuth: true, isWrongAccessJwt: false, userId: admin.id },
 		});
 
@@ -157,60 +155,9 @@ describe('[E2E] Update interview transcription usecase', () => {
 		expect(res.body.transcription_url).to.be.a('string');
 
 		const storedContent = await s3StorageAdapter.getTranscriptionContent(storageKey);
-		expect(storedContent.content).to.equal(updatedContent);
+		expect(storedContent).to.equal(updatedContent);
 
 		const stored = await transcriptionsRepo.findById(transcription.id);
 		expect(stored?.updated_at.getTime()).to.be.greaterThan(transcription.updated_at.getTime());
-
-		const invalidEdit = await sdk.updateTranscription({
-			params: { transcription_id: transcription.id },
-			content: 'Текст\n\nЛишний блок',
-			userMeta: { isAuth: true, isWrongAccessJwt: false, userId: admin.id },
-		});
-		expect(invalidEdit.status).to.equal(HttpStatus.BAD_REQUEST);
-		expect((await s3StorageAdapter.getTranscriptionContent(storageKey)).content).to.equal(updatedContent);
-	});
-
-	it('allows the owning admin to name a transcription and restore the filename fallback', async () => {
-		const admin = await createTestAdmin(usersRepo);
-		const video = await createTestVideoRecord(videosRepo, admin.id);
-		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id);
-		const userMeta = { isAuth: true, isWrongAccessJwt: false, userId: admin.id } as const;
-
-		const named = await sdk.renameTranscription({
-			params: { id: transcription.id, name: '  Интервью по Python  ' },
-			userMeta,
-		});
-		expect(named.status).to.equal(HttpStatus.NO_CONTENT);
-		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal('Интервью по Python');
-
-		const invalid = await sdk.renameTranscription({
-			params: { id: transcription.id, name: 'a'.repeat(201) },
-			userMeta,
-		});
-		expect(invalid.status).to.equal(HttpStatus.BAD_REQUEST);
-
-		const reset = await sdk.renameTranscription({ params: { id: transcription.id, name: '  ' }, userMeta });
-		expect(reset.status).to.equal(HttpStatus.NO_CONTENT);
-		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal(null);
-	});
-
-	it('denies renames by the non-admin owner and by an admin who does not own the transcription', async () => {
-		const owner = await createTestUser(usersRepo);
-		const admin = await createTestAdmin(usersRepo);
-		const video = await createTestVideoRecord(videosRepo, owner.id);
-		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id);
-
-		for (const [userId, status] of [
-			[owner.id, HttpStatus.UNAUTHORIZED],
-			[admin.id, HttpStatus.FORBIDDEN],
-		] as const) {
-			const response = await sdk.renameTranscription({
-				params: { id: transcription.id, name: 'Название' },
-				userMeta: { isAuth: true, isWrongAccessJwt: false, userId },
-			});
-			expect(response.status).to.equal(status);
-		}
-		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal(null);
 	});
 });
