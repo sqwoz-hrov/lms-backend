@@ -182,6 +182,15 @@ export class InterviewTranscriptionRepository {
 			.executeTakeFirst();
 	}
 
+	async touch(id: string): Promise<InterviewTranscription | undefined> {
+		return await this.connection
+			.updateTable('interview_transcription')
+			.set({ updated_at: new Date() })
+			.where('id', '=', id)
+			.returningAll()
+			.executeTakeFirst();
+	}
+
 	async countByStatus(status: InterviewTranscriptionStatus): Promise<number> {
 		const result = await this.connection
 			.selectFrom('interview_transcription')

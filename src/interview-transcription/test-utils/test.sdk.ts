@@ -109,4 +109,21 @@ export class InterviewTranscriptionsTestSdk implements ValidateSDK<InterviewTran
 			userMeta,
 		});
 	}
+
+	async updateTranscription({
+		userMeta,
+		params,
+		content,
+	}: {
+		userMeta: UserMeta;
+		params: { transcription_id: string };
+		content: string;
+	}) {
+		return await this.httpClient.request<InterviewTranscriptionResponseDto>({
+			path: `/interview-transcriptions/${params.transcription_id}`,
+			method: 'PUT',
+			body: { content },
+			userMeta,
+		});
+	}
 }

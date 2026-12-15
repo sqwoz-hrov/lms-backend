@@ -18,6 +18,8 @@ import { GetInterviewTranscriptionController } from './usecase/get-transcription
 import { GetInterviewTranscriptionUsecase } from './usecase/get-transcription/get-interview-transcription.usecase';
 import { RestartInterviewTranscriptionController } from './usecase/restart-transcription/restart-interview-transcription.controller';
 import { RestartInterviewTranscriptionUsecase } from './usecase/restart-transcription/restart-interview-transcription.usecase';
+import { UpdateInterviewTranscriptionController } from './usecase/update-transcription/update-interview-transcription.controller';
+import { UpdateInterviewTranscriptionUsecase } from './usecase/update-transcription/update-interview-transcription.usecase';
 import { HandleTranscriptionFailedCancelledWebhookController } from './usecase/handle-transcription-failed-cancelled-webhook/handle-transcription-failed-cancelled-webhook.controller';
 import { HandleTranscriptionFailedCancelledWebhookUsecase } from './usecase/handle-transcription-failed-cancelled-webhook/handle-transcription-failed-cancelled-webhook.usecase';
 import { LimitsModule } from '../limits/limits.module';
@@ -36,6 +38,7 @@ export class InterviewTranscriptionModule {
 				ListInterviewTranscriptionsController,
 				GetInterviewTranscriptionByVideoIdController,
 				GetInterviewTranscriptionController,
+				UpdateInterviewTranscriptionController,
 			],
 			providers: [
 				InterviewTranscriptionRepository,
@@ -47,6 +50,7 @@ export class InterviewTranscriptionModule {
 				ListInterviewTranscriptionsUsecase,
 				GetInterviewTranscriptionByVideoIdUsecase,
 				GetInterviewTranscriptionUsecase,
+				UpdateInterviewTranscriptionUsecase,
 				VideoRepository,
 				S3VideoStorageAdapter,
 				{

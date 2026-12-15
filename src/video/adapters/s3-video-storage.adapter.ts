@@ -1,4 +1,4 @@
-import { GetObjectCommand, HeadObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
@@ -161,6 +161,33 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 			this.logger.error(`Error creating presigned URL for ${key}:`, error as Error);
 			throw new Error('Failed to create presigned URL');
 		}
+	}
+
+	async getTranscriptionContent(key: string): Promise<string> {
+		const res = await this.s3Client.send(
+			new GetObjectCommand({
+				Bucket: this.config.transcriptionAudioBucketName,
+				Key: key,
+			}),
+		);
+
+		if (!res.Body) {
+			return '';
+		}
+
+		return await res.Body.transformToString();
+	}
+
+	async saveTranscriptionContent(key: string, content: string): Promise<void> {
+		await this.s3Client.send(
+			new PutObjectCommand({
+				Bucket: this.config.transcriptionAudioBucketName,
+				Key: key,
+				Body: content,
+				ContentType: 'application/json',
+			}),
+		);
+		this.logger.log(`Transcription content updated: ${key}`);
 	}
 
 	private resolvePresignedUrlBucketName(bucket: S3PresignedUrlBucket): string {
