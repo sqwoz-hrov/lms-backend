@@ -18,7 +18,6 @@ import { TestHttpClient } from '../../../../test/test.http-client';
 import { aiUsageLimitsConfig, jwtConfig } from '../../../config';
 import { DatabaseProvider } from '../../../infra/db/db.provider';
 import { REDIS_CONNECTION_KEY } from '../../../infra/redis.const';
-import { VM_ORCHESTRATOR_ADAPTER, VmOrchestratorAdapter } from '../../ports/vm-orchestrator.adapter';
 import { InterviewTranscriptionsTestRepository } from '../../test-utils/test.repo';
 import { InterviewTranscriptionsTestSdk } from '../../test-utils/test.sdk';
 import { UsersTestRepository } from '../../../user/test-utils/test.repo';
@@ -31,7 +30,6 @@ describe('[E2E] Restart interview transcription usecase', () => {
 	let transcriptionsRepo: InterviewTranscriptionsTestRepository;
 	let sdk: InterviewTranscriptionsTestSdk;
 	let queue: Queue;
-	let vmAdapter: VmOrchestratorAdapter;
 	let limitsFixture: ReturnType<typeof createLimitsFixture>;
 	let limitsConfig: ConfigType<typeof aiUsageLimitsConfig>;
 
@@ -43,7 +41,6 @@ describe('[E2E] Restart interview transcription usecase', () => {
 		transcriptionsRepo = new InterviewTranscriptionsTestRepository(db);
 		limitsFixture = createLimitsFixture(db);
 		limitsConfig = app.get<ConfigType<typeof aiUsageLimitsConfig>>(aiUsageLimitsConfig.KEY);
-		vmAdapter = app.get<VmOrchestratorAdapter>(VM_ORCHESTRATOR_ADAPTER);
 		sdk = new InterviewTranscriptionsTestSdk(
 			new TestHttpClient(
 				{
@@ -65,7 +62,6 @@ describe('[E2E] Restart interview transcription usecase', () => {
 		await videosRepo.clearAll();
 		await usersRepo.clearAll();
 		await queue.drain(true);
-		await vmAdapter.stopVm();
 	});
 
 	after(async () => {
@@ -150,9 +146,6 @@ describe('[E2E] Restart interview transcription usecase', () => {
 		});
 		expect(job?.data.forceRestart).to.equal(true);
 		expect(job?.data).to.not.have.property('storageKey');
-
-		const vmStatus = await vmAdapter.getVmStatus();
-		expect(vmStatus.powerState).to.equal('running');
 	});
 
 	it('allows admins to restart transcriptions they do not own', async () => {

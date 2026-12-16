@@ -67,7 +67,7 @@ import { GiftModule } from './gift/gift.module';
 		ImageModule.forRoot({ useRealStorageAdapters: true }),
 		InfraModule.forRoot({ useRedisTLS: process.env.NODE_ENV !== 'dev' }),
 		InterviewModule,
-		InterviewTranscriptionModule.forRoot({ useFakeVmOrchestrator: false }),
+		InterviewTranscriptionModule.forRoot(),
 		JournalRecordModule,
 		MarkdownContentModule,
 		MaterialModule,

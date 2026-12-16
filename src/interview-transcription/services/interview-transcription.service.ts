@@ -10,7 +10,6 @@ import {
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { InterviewTranscriptionRepository } from '../interview-transcription.repository';
-import { VmOrchestratorAdapter, VM_ORCHESTRATOR_ADAPTER } from '../ports/vm-orchestrator.adapter';
 import { VideoRepository } from '../../video/video.repoistory';
 import { InterviewTranscription } from '../interview-transcription.entity';
 import { REDIS_CONNECTION_KEY } from '../../infra/redis.const';
@@ -35,8 +34,6 @@ export class InterviewTranscriptionService implements OnModuleInit, OnModuleDest
 		private readonly videoRepository: VideoRepository,
 		@Inject(REDIS_CONNECTION_KEY)
 		private readonly redisClient: Redis,
-		@Inject(VM_ORCHESTRATOR_ADAPTER)
-		private readonly vmAdapter: VmOrchestratorAdapter,
 	) {}
 
 	async onModuleInit(): Promise<void> {
@@ -108,7 +105,6 @@ export class InterviewTranscriptionService implements OnModuleInit, OnModuleDest
 		}
 
 		const forceRestart = options.forceRestart ?? transcription.status === 'restarted';
-		await this.ensureVmRunning();
 		await this.queue.add(
 			JOB_NAME,
 			{
@@ -139,51 +135,14 @@ export class InterviewTranscriptionService implements OnModuleInit, OnModuleDest
 		return updated;
 	}
 
-	private async stopVm(): Promise<void> {
-		this.logger.debug('Attempting to stop VM');
-		try {
-			await this.vmAdapter.stopVm();
-			this.logger.log('No active transcriptions left, VM stop requested');
-		} catch (error) {
-			this.logger.error(
-				'Failed to stop VM after finishing transcriptions',
-				error instanceof Error ? error.stack : undefined,
-			);
-		}
-	}
-
 	async handleTranscriptionFinished(): Promise<void> {
 		this.logger.debug('handleTranscriptionFinished invoked');
 		const processingCount = await this.transcriptionRepository.countByStatus('processing');
 		if (processingCount > 0) {
-			this.logger.debug(`Still ${processingCount} transcription(s) processing, keeping VM running`);
+			this.logger.debug(`Still ${processingCount} transcription(s) processing`);
 			return;
 		}
 
-		const shouldStopVm = this.vmAdapter.shouldStopVmAfterTranscriptionsFinish();
-		if (!shouldStopVm) {
-			this.logger.debug('No active transcriptions left, but VM keep-alive is set');
-			return;
-		}
-
-		await this.stopVm();
-	}
-
-	private async ensureVmRunning(): Promise<void> {
-		this.logger.debug('Ensuring VM is running for interview transcription');
-		try {
-			const status = await this.vmAdapter.getVmStatus();
-			if (status?.powerState === 'running') {
-				this.logger.debug(`VM ${status.id ?? ''} already running`);
-				return;
-			}
-		} catch (error) {
-			this.logger.warn(
-				`Failed to read VM status before starting: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
-
-		await this.vmAdapter.startVm();
-		this.logger.log('VM start requested for interview transcription');
+		this.logger.debug(`All transcriptions processed`);
 	}
 }

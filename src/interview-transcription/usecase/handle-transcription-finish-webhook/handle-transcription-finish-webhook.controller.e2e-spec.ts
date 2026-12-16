@@ -9,7 +9,6 @@ import { ISharedContext } from '../../../../test/setup/test.app-setup';
 import { TestHttpClient } from '../../../../test/test.http-client';
 import { interviewTranscriptionConfig, jwtConfig } from '../../../config';
 import { DatabaseProvider } from '../../../infra/db/db.provider';
-import { VM_ORCHESTRATOR_ADAPTER, VmOrchestratorAdapter } from '../../ports/vm-orchestrator.adapter';
 import { InterviewTranscriptionsTestRepository } from '../../test-utils/test.repo';
 import { InterviewTranscriptionsTestSdk } from '../../test-utils/test.sdk';
 import { UsersTestRepository } from '../../../user/test-utils/test.repo';
@@ -22,7 +21,6 @@ describe('[E2E] Handle transcription finish webhook usecase', () => {
 	let videosRepo: VideosTestRepository;
 	let transcriptionsRepo: InterviewTranscriptionsTestRepository;
 	let sdk: InterviewTranscriptionsTestSdk;
-	let vmAdapter: VmOrchestratorAdapter;
 	let webhookConfig: ConfigType<typeof interviewTranscriptionConfig>;
 
 	before(function (this: ISharedContext) {
@@ -31,7 +29,6 @@ describe('[E2E] Handle transcription finish webhook usecase', () => {
 		usersRepo = new UsersTestRepository(db);
 		videosRepo = new VideosTestRepository(db);
 		transcriptionsRepo = new InterviewTranscriptionsTestRepository(db);
-		vmAdapter = app.get<VmOrchestratorAdapter>(VM_ORCHESTRATOR_ADAPTER);
 		sdk = new InterviewTranscriptionsTestSdk(
 			new TestHttpClient(
 				{
@@ -48,7 +45,6 @@ describe('[E2E] Handle transcription finish webhook usecase', () => {
 		await transcriptionsRepo.clearAll();
 		await videosRepo.clearAll();
 		await usersRepo.clearAll();
-		await vmAdapter.stopVm();
 	});
 
 	it('returns 404 when transcription entry is missing', async () => {
@@ -102,9 +98,6 @@ describe('[E2E] Handle transcription finish webhook usecase', () => {
 		const stored = await transcriptionsRepo.findById(startRes.body.id);
 		expect(stored?.status).to.equal('done');
 		expect(stored?.s3_transcription_key).to.equal('transcriptions/video.json');
-
-		const vmStatus = await vmAdapter.getVmStatus();
-		expect(vmStatus.powerState).to.equal('stopped');
 	});
 
 	it('done webhook updates current done status if it so happened', async () => {
