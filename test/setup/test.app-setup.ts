@@ -104,7 +104,7 @@ export const mochaHooks = {
 				UserModule,
 				VideoModule,
 				SseModule,
-				InterviewTranscriptionModule.forRoot({ useFakeVmOrchestrator: true }),
+				InterviewTranscriptionModule.forRoot(),
 				InterviewTranscriptionReportModule,
 				GiftModule,
 			],
