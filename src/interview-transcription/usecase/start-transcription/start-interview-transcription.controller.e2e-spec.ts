@@ -158,7 +158,7 @@ describe('[E2E] Start interview transcription usecase', () => {
 		const video = await createTestVideoRecord(videosRepo, owner.id);
 
 		const res = await sdk.startTranscription({
-			params: { video_id: video.id },
+			params: { video_id: video.id, name: '  Техническое собеседование  ' },
 			userMeta: {
 				isAuth: true,
 				isWrongAccessJwt: false,
@@ -170,11 +170,13 @@ describe('[E2E] Start interview transcription usecase', () => {
 		if (res.status !== HttpStatus.CREATED) throw new Error('Request failed');
 
 		expect(res.body.video_id).to.equal(video.id);
+		expect(res.body.name).to.equal('Техническое собеседование');
 		expect(res.body.status).to.equal('processing');
 		expect(res.body.s3_transcription_key).to.equal(null);
 
 		const stored = await transcriptionsRepo.findById(res.body.id);
 		expect(stored?.status).to.equal('processing');
+		expect(stored?.name).to.equal('Техническое собеседование');
 
 		const [job] = await queue.getJobs(['waiting']);
 		expect(job?.data).to.include({

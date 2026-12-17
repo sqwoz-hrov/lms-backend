@@ -10,6 +10,7 @@ export type InterviewTranscriptionStatus = (typeof STATUS_VALUES)[number];
 export interface InterviewTranscriptionTable {
 	id: Generated<string>;
 	video_id: string;
+	name: string | null;
 	status: InterviewTranscriptionStatus;
 	s3_transcription_key: string | null;
 	created_at: Generated<Timestamp>;

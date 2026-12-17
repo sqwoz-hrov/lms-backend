@@ -26,19 +26,7 @@ export class UpdateInterviewTranscriptionUsecase implements UsecaseInterface {
 		body: UpdateInterviewTranscriptionDto;
 		user: UserWithSubscriptionTier;
 	}): Promise<InterviewTranscriptionResponseDto> {
-		if (user.role !== 'admin') {
-			throw new ForbiddenException('Только администратор может редактировать транскрибации');
-		}
-
-		const transcription = await this.transcriptionRepository.findByIdWithVideo(params.transcription_id);
-		if (!transcription) {
-			throw new NotFoundException('Транскрибация не найдена');
-		}
-
-		if (transcription.video.user_id !== user.id) {
-			throw new ForbiddenException('Вы можете редактировать только свои транскрибации');
-		}
-
+		const transcription = await this.findOwnedTranscription(params.transcription_id, user);
 		if (transcription.status !== 'done' || !transcription.s3_transcription_key) {
 			throw new BadRequestException('Редактировать можно только готовую транскрибацию');
 		}
@@ -73,6 +61,31 @@ export class UpdateInterviewTranscriptionUsecase implements UsecaseInterface {
 			video: transcription.video,
 			transcription_url,
 		};
+	}
+
+	async rename(id: string, name: string, user: UserWithSubscriptionTier): Promise<void> {
+		await this.findOwnedTranscription(id, user);
+		const updated = await this.transcriptionRepository.updateName(id, name || null);
+		if (!updated) {
+			throw new NotFoundException('Транскрибация не найдена');
+		}
+	}
+
+	private async findOwnedTranscription(id: string, user: UserWithSubscriptionTier) {
+		if (user.role !== 'admin') {
+			throw new ForbiddenException('Только администратор может редактировать транскрибации');
+		}
+
+		const transcription = await this.transcriptionRepository.findByIdWithVideo(id);
+		if (!transcription) {
+			throw new NotFoundException('Транскрибация не найдена');
+		}
+
+		if (transcription.video.user_id !== user.id) {
+			throw new ForbiddenException('Вы можете редактировать только свои транскрибации');
+		}
+
+		return transcription;
 	}
 
 	private extractFileName(key: string): string {

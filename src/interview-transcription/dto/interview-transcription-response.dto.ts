@@ -35,6 +35,11 @@ export class InterviewTranscriptionResponseDto {
 	@IsUUID()
 	video_id: string;
 
+	@ApiPropertyOptional({ nullable: true })
+	@IsOptional()
+	@IsString()
+	name?: string | null;
+
 	@ApiProperty({ enum: STATUS_VALUES })
 	@IsEnum(STATUS_VALUES)
 	status: InterviewTranscriptionStatus;
