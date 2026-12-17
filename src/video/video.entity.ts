@@ -22,6 +22,7 @@ export type VideoTable = {
 	storage_key: string | null;
 	transcription_audio_storage_key: string | null;
 	created_at: Generated<Timestamp>;
+	updated_at: Generated<string>;
 };
 
 export type Video = Selectable<VideoTable>;

@@ -13,6 +13,7 @@ import { parseHwAccel, pickVideoEncoder, type HwAccel } from '../utils/pick-vide
 type EnsureOptions = {
 	inputPath: string;
 	originalFilename: string;
+	signal?: AbortSignal;
 };
 
 type EnsureResult = {
@@ -24,6 +25,7 @@ type EnsureResult = {
 
 type ExtractTranscriptionAudioOptions = {
 	inputPath: string;
+	signal?: AbortSignal;
 };
 
 @Injectable()
@@ -55,7 +57,8 @@ export class VideoTranscoderService {
 	}
 
 	async ensureBrowserCompatible(opts: EnsureOptions): Promise<EnsureResult> {
-		const { inputPath, originalFilename } = opts;
+		const { inputPath, originalFilename, signal } = opts;
+		signal?.throwIfAborted();
 
 		if (!fs.existsSync(inputPath)) {
 			throw new Error(`Cannot transcode missing file at ${inputPath}`);
@@ -71,6 +74,7 @@ export class VideoTranscoderService {
 			this.logger.warn(`Failed to detect mime for ${inputPath}: ${message}`);
 		}
 
+		signal?.throwIfAborted();
 		const ext = path.extname(inputPath).toLowerCase().replace('.', '');
 		const isLikelyVideoExt = ext ? this.compatibleExtensions.has(ext) : false;
 		const isAlreadyMp4 = detected?.mime === this.targetMime || ext === 'mp4';
@@ -97,7 +101,7 @@ export class VideoTranscoderService {
 		}
 
 		const outputPath = this.buildOutputPath(inputPath);
-		await this.runTranscodeSmart(inputPath, outputPath);
+		await this.runTranscodeSmart(inputPath, outputPath, signal);
 
 		return {
 			outputPath,
@@ -108,7 +112,8 @@ export class VideoTranscoderService {
 	}
 
 	async extractTranscriptionAudio(opts: ExtractTranscriptionAudioOptions): Promise<{ outputPath: string }> {
-		const { inputPath } = opts;
+		const { inputPath, signal } = opts;
+		signal?.throwIfAborted();
 		if (!fs.existsSync(inputPath)) {
 			throw new Error(`Cannot extract transcription audio from missing file at ${inputPath}`);
 		}
@@ -118,17 +123,13 @@ export class VideoTranscoderService {
 			fs.unlinkSync(outputPath);
 		}
 
-		await new Promise<void>((resolve, reject) => {
-			ffmpegFluent(inputPath)
-				.noVideo()
-				.audioCodec('pcm_s16le')
-				.audioFrequency(16000)
-				.audioChannels(1)
-				.format('wav')
-				.on('error', reject)
-				.on('end', () => resolve())
-				.save(outputPath);
-		});
+		const command = ffmpegFluent(inputPath)
+			.noVideo()
+			.audioCodec('pcm_s16le')
+			.audioFrequency(16000)
+			.audioChannels(1)
+			.format('wav');
+		await this.save(command, outputPath, signal);
 
 		return { outputPath };
 	}
@@ -151,11 +152,11 @@ export class VideoTranscoderService {
 		return path.join(dir, `${base}.transcription.wav`);
 	}
 
-	private async runTranscodeSmart(input: string, output: string): Promise<void> {
-		const info = await probeVideo(input);
+	private async runTranscodeSmart(input: string, output: string, signal?: AbortSignal): Promise<void> {
+		const info = await probeVideo(input, signal);
 
 		if (isBrowserCompatibleMp4(info)) {
-			await this.remuxToMp4(input, output);
+			await this.remuxToMp4(input, output, signal);
 			return;
 		}
 
@@ -165,29 +166,27 @@ export class VideoTranscoderService {
 		const crf = process.env.FFMPEG_CRF && process.env.FFMPEG_CRF.length > 0 ? process.env.FFMPEG_CRF : '23';
 
 		try {
-			await this.transcodeToMp4(input, output, { hw, preset, crf, copyAudioIfAac: true });
+			await this.transcodeToMp4(input, output, { hw, preset, crf, copyAudioIfAac: true }, signal);
 		} catch (err) {
+			signal?.throwIfAborted();
 			const msg = err instanceof Error ? err.message : String(err);
 			this.logger.warn(`Fallback to AAC transcode for audio due to error: ${msg}`);
-			await this.transcodeToMp4(input, output, { hw, preset, crf, copyAudioIfAac: false });
+			await this.transcodeToMp4(input, output, { hw, preset, crf, copyAudioIfAac: false }, signal);
 		}
 	}
 
-	private async remuxToMp4(input: string, output: string): Promise<void> {
-		await new Promise<void>((resolve, reject) => {
-			ffmpegFluent(input)
-				.outputOptions(['-map 0:v:0', '-map 0:a:0?', '-c copy', '-sn', '-dn', '-movflags +faststart'])
-				.format('mp4')
-				.on('error', reject)
-				.on('end', () => resolve())
-				.save(output);
-		});
+	private async remuxToMp4(input: string, output: string, signal?: AbortSignal): Promise<void> {
+		const command = ffmpegFluent(input)
+			.outputOptions(['-map 0:v:0', '-map 0:a:0?', '-c copy', '-sn', '-dn', '-movflags +faststart'])
+			.format('mp4');
+		await this.save(command, output, signal);
 	}
 
 	private async transcodeToMp4(
 		input: string,
 		output: string,
 		opts: { hw: HwAccel; preset: string; crf: string; copyAudioIfAac: boolean },
+		signal?: AbortSignal,
 	): Promise<void> {
 		const { vcodec, extra } = pickVideoEncoder(opts.hw);
 
@@ -210,12 +209,24 @@ export class VideoTranscoderService {
 			base.outputOptions(['-c:a aac', '-b:a 128k']);
 		}
 
-		await new Promise<void>((resolve, reject) => {
-			base
-				.format('mp4')
-				.on('error', reject)
-				.on('end', () => resolve())
-				.save(output);
-		});
+		await this.save(base.format('mp4'), output, signal);
+	}
+
+	private async save(command: ffmpegFluent.FfmpegCommand, output: string, signal?: AbortSignal): Promise<void> {
+		signal?.throwIfAborted();
+		const abort = () => {
+			command.kill('SIGKILL');
+		};
+		try {
+			await new Promise<void>((resolve, reject) => {
+				command.on('start', () => {
+					if (signal?.aborted) abort();
+					else signal?.addEventListener('abort', abort, { once: true });
+				});
+				command.once('error', reject).once('end', resolve).save(output);
+			});
+		} finally {
+			signal?.removeEventListener('abort', abort);
+		}
 	}
 }

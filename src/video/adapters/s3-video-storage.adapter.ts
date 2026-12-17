@@ -38,8 +38,10 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 
 	async headHotObject({
 		key,
+		signal,
 	}: {
 		key: string;
+		signal?: AbortSignal;
 	}): Promise<{ exists: boolean; eTag?: string; size?: number; metadata?: Record<string, string> }> {
 		try {
 			const res = await this.s3Client.send(
@@ -47,6 +49,7 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 					Bucket: this.config.videosHotBucketName,
 					Key: key,
 				}),
+				{ abortSignal: signal },
 			);
 
 			this.logger.log(`HEAD hot video OK: ${key}`);
@@ -79,7 +82,7 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 		});
 
 		try {
-			const result = await upload.done();
+			const result = await this.finishUpload(upload, input.signal);
 			this.logger.log(`Video uploaded to COLD: ${input.key}`);
 			return { storageKey: result.Key ?? input.key };
 		} catch (error) {
@@ -102,7 +105,7 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 		});
 
 		try {
-			const result = await upload.done();
+			const result = await this.finishUpload(upload, input.signal);
 			this.logger.log(`Video uploaded to HOT: ${input.key}`);
 			return { storageKey: result.Key ?? input.key };
 		} catch (error) {
@@ -125,12 +128,23 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 		});
 
 		try {
-			const result = await upload.done();
+			const result = await this.finishUpload(upload, input.signal);
 			this.logger.log(`Transcription audio uploaded: ${input.key}`);
 			return { storageKey: result.Key ?? input.key };
 		} catch (error) {
 			this.logger.error('Error uploading transcription audio to S3:', error);
 			throw new Error('Failed to upload transcription audio to S3');
+		}
+	}
+
+	private async finishUpload(upload: Upload, signal?: AbortSignal) {
+		signal?.throwIfAborted();
+		const abort = () => void upload.abort();
+		signal?.addEventListener('abort', abort, { once: true });
+		try {
+			return await upload.done();
+		} finally {
+			signal?.removeEventListener('abort', abort);
 		}
 	}
 

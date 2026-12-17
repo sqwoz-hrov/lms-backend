@@ -7,6 +7,7 @@ export type UploadStreamInput = {
 	contentLength: number;
 	checksumBase64?: string;
 	metadata?: Record<string, string>;
+	signal?: AbortSignal;
 };
 
 export type UploadStreamResult = { storageKey: string };
