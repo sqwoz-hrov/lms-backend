@@ -163,7 +163,7 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 		}
 	}
 
-	async getTranscriptionContent(key: string): Promise<string> {
+	async getTranscriptionContent(key: string): Promise<{ content: string; eTag: string }> {
 		const res = await this.s3Client.send(
 			new GetObjectCommand({
 				Bucket: this.config.transcriptionAudioBucketName,
@@ -171,20 +171,21 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 			}),
 		);
 
-		if (!res.Body) {
-			return '';
+		if (!res.Body || !res.ETag) {
+			throw new Error('Missing S3 transcription content or ETag');
 		}
 
-		return await res.Body.transformToString();
+		return { content: Buffer.from(await res.Body.transformToByteArray()).toString('utf8'), eTag: res.ETag };
 	}
 
-	async saveTranscriptionContent(key: string, content: string): Promise<void> {
+	async saveTranscriptionContent(key: string, content: string, eTag?: string): Promise<void> {
 		await this.s3Client.send(
 			new PutObjectCommand({
 				Bucket: this.config.transcriptionAudioBucketName,
 				Key: key,
 				Body: content,
-				ContentType: 'application/json',
+				ContentType: 'text/plain; charset=utf-8',
+				IfMatch: eTag,
 			}),
 		);
 		this.logger.log(`Transcription content updated: ${key}`);

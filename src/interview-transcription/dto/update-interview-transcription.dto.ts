@@ -1,8 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsInt, IsNotEmpty, IsString, Min } from 'class-validator';
 
 export class UpdateInterviewTranscriptionDto {
-	@ApiProperty({ description: 'Обновлённый текст транскрибации' })
+	@ApiProperty({ description: 'Номер реплики в файле транскрибации' })
+	@IsInt()
+	@Min(1)
+	line_id: number;
+
+	@ApiProperty({ description: 'Обновлённый текст реплики без метки говорящего' })
 	@IsString()
 	@IsNotEmpty()
 	content: string;
