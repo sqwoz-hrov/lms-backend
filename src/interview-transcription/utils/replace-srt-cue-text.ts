@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
-const cueHeader = /^(\uFEFF?[\t ]*(\d+)[\t ]*\r?\n[\t ]*\d+:\d{2}:\d{2}[,.]\d+\s+-->\s+\d+:\d{2}:\d{2}[,.]\d+[^\r\n]*)(\r?\n)/;
+const cueHeader =
+	/^(\uFEFF?[\t ]*(\d+)[\t ]*\r?\n[\t ]*\d+:\d{2}:\d{2}[,.]\d+\s+-->\s+\d+:\d{2}:\d{2}[,.]\d+[^\r\n]*)(\r?\n)/;
 const speakerPrefix = /^[\t ]*SPEAKER_\d+:[\t ]*/;
 
 export function replaceSrtCueText(raw: string, lineId: number, input: string): string {
