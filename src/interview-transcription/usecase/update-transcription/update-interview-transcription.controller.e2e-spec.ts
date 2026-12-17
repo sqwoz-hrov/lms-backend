@@ -170,4 +170,41 @@ describe('[E2E] Update interview transcription usecase', () => {
 		expect(invalidEdit.status).to.equal(HttpStatus.BAD_REQUEST);
 		expect((await s3StorageAdapter.getTranscriptionContent(storageKey)).content).to.equal(updatedContent);
 	});
+
+	it('allows the owning admin to name a transcription and restore the filename fallback', async () => {
+		const admin = await createTestAdmin(usersRepo);
+		const video = await createTestVideoRecord(videosRepo, admin.id);
+		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id);
+		const userMeta = { isAuth: true, isWrongAccessJwt: false, userId: admin.id } as const;
+
+		const named = await sdk.renameTranscription({ params: { id: transcription.id, name: '  Интервью по Python  ' }, userMeta });
+		expect(named.status).to.equal(HttpStatus.NO_CONTENT);
+		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal('Интервью по Python');
+
+		const invalid = await sdk.renameTranscription({ params: { id: transcription.id, name: 'a'.repeat(201) }, userMeta });
+		expect(invalid.status).to.equal(HttpStatus.BAD_REQUEST);
+
+		const reset = await sdk.renameTranscription({ params: { id: transcription.id, name: '  ' }, userMeta });
+		expect(reset.status).to.equal(HttpStatus.NO_CONTENT);
+		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal(null);
+	});
+
+	it('denies renames by the non-admin owner and by an admin who does not own the transcription', async () => {
+		const owner = await createTestUser(usersRepo);
+		const admin = await createTestAdmin(usersRepo);
+		const video = await createTestVideoRecord(videosRepo, owner.id);
+		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id);
+
+		for (const [userId, status] of [
+			[owner.id, HttpStatus.UNAUTHORIZED],
+			[admin.id, HttpStatus.FORBIDDEN],
+		] as const) {
+			const response = await sdk.renameTranscription({
+				params: { id: transcription.id, name: 'Название' },
+				userMeta: { isAuth: true, isWrongAccessJwt: false, userId },
+			});
+			expect(response.status).to.equal(status);
+		}
+		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal(null);
+	});
 });
