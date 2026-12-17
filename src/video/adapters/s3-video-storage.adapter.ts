@@ -1,4 +1,10 @@
-import { GetObjectCommand, HeadObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
+import {
+	GetObjectCommand,
+	HeadObjectCommand,
+	PutObjectCommand,
+	S3Client,
+	S3ServiceException,
+} from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
@@ -161,6 +167,34 @@ export class S3VideoStorageAdapter implements IS3VideoStorageAdapter {
 			this.logger.error(`Error creating presigned URL for ${key}:`, error as Error);
 			throw new Error('Failed to create presigned URL');
 		}
+	}
+
+	async getTranscriptionContent(key: string): Promise<{ content: string; eTag: string }> {
+		const res = await this.s3Client.send(
+			new GetObjectCommand({
+				Bucket: this.config.transcriptionAudioBucketName,
+				Key: key,
+			}),
+		);
+
+		if (!res.Body || !res.ETag) {
+			throw new Error('Missing S3 transcription content or ETag');
+		}
+
+		return { content: Buffer.from(await res.Body.transformToByteArray()).toString('utf8'), eTag: res.ETag };
+	}
+
+	async saveTranscriptionContent(key: string, content: string, eTag?: string): Promise<void> {
+		await this.s3Client.send(
+			new PutObjectCommand({
+				Bucket: this.config.transcriptionAudioBucketName,
+				Key: key,
+				Body: content,
+				ContentType: 'text/plain; charset=utf-8',
+				IfMatch: eTag,
+			}),
+		);
+		this.logger.log(`Transcription content updated: ${key}`);
 	}
 
 	private resolvePresignedUrlBucketName(bucket: S3PresignedUrlBucket): string {

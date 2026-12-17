@@ -45,7 +45,7 @@ export class GetInterviewTranscriptionUsecase implements UsecaseInterface {
 
 		return await this.s3VideoStorageAdapter.getPresignedUrl(transcription.s3_transcription_key, {
 			asAttachmentName: this.extractFileName(transcription.s3_transcription_key),
-			responseContentType: 'application/json',
+			responseContentType: 'text/plain; charset=utf-8',
 			bucket: S3PresignedUrlBucket.TRANSCRIPTION_AUDIO,
 		});
 	}

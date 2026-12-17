@@ -48,6 +48,7 @@ export class StartInterviewTranscriptionUsecase implements UsecaseInterface {
 
 		const transcription = await this.transcriptionRepository.create({
 			video_id: video.id,
+			name: params.name || null,
 			status: 'created',
 			s3_transcription_key: null,
 		});
