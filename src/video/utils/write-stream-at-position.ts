@@ -1,4 +1,5 @@
-import { Readable, Writable } from 'stream';
+import { BadRequestException } from '@nestjs/common';
+import { Readable, Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import * as fs from 'fs';
 
@@ -13,30 +14,16 @@ export async function writeStreamAtPosition(
 	offset: number,
 	expectedLength: number,
 ) {
-	const fd = await fs.promises.open(filePath, 'r+');
-	let written = 0;
-
-	const sink = new Writable({
-		write(chunk: Buffer, _enc, cb) {
-			const remaining = expectedLength - written;
-			// на всякий случай ограничим последний кусок, если апстрим дал больше:
-			const slice = remaining < chunk.length ? chunk.subarray(0, remaining) : chunk;
-
-			fd.write(slice, 0, slice.length, offset + written)
-				.then(() => {
-					written += slice.length;
-					cb();
-				})
-				.catch(cb);
+	let received = 0;
+	const checkLength = new Transform({
+		transform(chunk: Buffer, _enc, cb) {
+			received += chunk.length;
+			if (received > expectedLength) return cb(new BadRequestException('Chunk length mismatch'));
+			cb(null, chunk);
 		},
-		final(cb) {
-			cb();
+		flush(cb) {
+			cb(received === expectedLength ? undefined : new BadRequestException('Chunk length mismatch'));
 		},
 	});
-
-	try {
-		await pipeline(readable, sink);
-	} finally {
-		await fd.close();
-	}
+	await pipeline(readable, checkLength, fs.createWriteStream(filePath, { flags: 'r+', start: offset }));
 }

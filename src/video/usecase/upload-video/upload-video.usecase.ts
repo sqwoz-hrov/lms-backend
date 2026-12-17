@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { Readable } from 'stream';
+import { rm } from 'fs/promises';
+import type { RequestWithFile } from '../../../common/interface/request-with-files.interface';
 import { ChunkUploadService } from '../../services/chunk-upload.service';
 import { VideoRepository } from '../../video.repoistory';
 import { calcOffsetFromRanges } from '../../utils/calc-offset-from-ranges';
@@ -10,19 +11,18 @@ import { allocateTmpPath } from '../../utils/allocate-tmp-path';
 import type { UploadedRange, Video } from '../../video.entity';
 import { WorkflowRunnerService } from '../../services/workflow-runner.service';
 import type { VideoResponseDto } from '../../dto/base-video.dto';
+import { VideoUploadActivityService } from '../../services/video-upload-activity.service';
 
 export type UploadExecuteInput = {
 	userId: string;
 	sessionId?: string;
-	stream: Readable;
+	file: RequestWithFile['parsed-file'];
 	chunk: {
 		range: { start: number; end: number };
 		totalSize: number;
 		length: number;
 		chunkSize?: number;
 	};
-	formParsePromise: Promise<any>;
-	filename: string;
 };
 
 export type UploadExecuteResult = {
@@ -42,74 +42,104 @@ export class UploadVideoUsecase {
 		private readonly chunks: ChunkUploadService,
 		private readonly videoRepo: VideoRepository,
 		private readonly runner: WorkflowRunnerService,
+		private readonly activity: VideoUploadActivityService,
 	) {}
 
 	async execute(input: UploadExecuteInput): Promise<UploadExecuteResult> {
-		let videoId = input.sessionId;
+		let video: Video | undefined;
+		let newTmpPath: string | undefined;
+		let merged: UploadedRange[] | undefined;
+		const controller = new AbortController();
+		const signal = controller.signal;
+		signal.addEventListener('abort', input.file.abort, { once: true });
+		let release = input.sessionId ? this.activity.track(input.sessionId, controller) : undefined;
+		try {
+			if (input.sessionId) {
+				video = await this.videoRepo.findById(input.sessionId);
+				if (!video || video.user_id !== input.userId) throw new BadRequestException('Video upload not found');
+				if (video.phase === 'failed') throw new ConflictException('Video upload failed');
+			}
+			await input.file.metadataPromise;
+			signal.throwIfAborted();
+			const filename = input.file.filename;
+			if (!filename) throw new BadRequestException('Filename is required');
 
-		if (!videoId) {
-			const tmpPath = allocateTmpPath();
-			const chunkSize = String(
-				input.chunk.chunkSize ?? Math.min(64 * 1024 * 1024, Math.max(1 * 1024 * 1024, input.chunk.length)),
-			);
-
-			const created = await this.videoRepo.save({
-				user_id: input.userId,
-				filename: input.filename,
-				total_size: String(input.chunk.totalSize),
-				chunk_size: chunkSize,
-				tmp_path: tmpPath,
-				phase: 'receiving',
-			});
-			videoId = created.id;
+			if (!video) {
+				newTmpPath = allocateTmpPath();
+				const chunkSize = String(
+					input.chunk.chunkSize ?? Math.min(64 * 1024 * 1024, Math.max(1 * 1024 * 1024, input.chunk.length)),
+				);
+				video = await this.videoRepo.save({
+					user_id: input.userId,
+					filename,
+					total_size: String(input.chunk.totalSize),
+					chunk_size: chunkSize,
+					tmp_path: newTmpPath,
+					phase: 'receiving',
+				});
+				release = this.activity.track(video.id, controller);
+			}
+			merged = await this.receiveChunk(input, video);
+			signal.throwIfAborted();
+		} catch (error) {
+			if (newTmpPath && !signal.aborted) {
+				await rm(newTmpPath, { force: true }).catch(err => this.logger.error('Failed to remove partial upload', err));
+				if (video) {
+					await this.videoRepo.deleteById(video.id).catch(err => {
+						this.logger.error('Failed to remove upload session', err);
+					});
+				}
+			}
+			throw error;
+		} finally {
+			release?.();
+			signal.removeEventListener('abort', input.file.abort);
 		}
 
-		let video = await this.videoRepo.findById(videoId);
-		if (!video) throw new BadRequestException('Video upload not found');
+		const videoId = video.id;
+		const nextOffset = calcOffsetFromRanges(merged ?? video.uploaded_ranges);
+		if (merged) {
+			const updated = await this.videoRepo.advanceProgress(videoId, nextOffset, merged);
+			if (!updated) throw new ConflictException('Video upload is no longer receiving chunks');
+			video = updated;
+		}
+		const base = this.baseResult(videoId, video, nextOffset);
+		if (!base.isComplete) return base;
 
+		if (merged) this.safeAdvance(videoId);
+		const fresh = (await this.videoRepo.findById(videoId)) ?? video;
+		return {
+			...base,
+			video: fresh,
+			location: fresh.phase === 'completed' ? `/videos/${videoId}` : `/videos/uploads/${videoId}`,
+		};
+	}
+
+	private async receiveChunk(input: UploadExecuteInput, video: Video): Promise<UploadedRange[] | undefined> {
 		if (video.total_size !== String(input.chunk.totalSize)) {
 			throw new BadRequestException('Total size mismatch');
 		}
-
 		const { start, end } = input.chunk.range;
-
 		if (isRangeAlreadyCovered(video.uploaded_ranges, start, end)) {
-			const nextOffset = calcOffsetFromRanges(video.uploaded_ranges);
-			const base = this.baseResult(videoId, video, nextOffset);
-			if (base.isComplete) this.safeAdvance(videoId);
-			return base;
+			input.file.stream.resume();
+			await input.file.formParsePromise;
+			return;
 		}
-
+		if (video.phase !== 'receiving') throw new ConflictException('Video upload is no longer receiving chunks');
 		if (hasConflictingOverlap(video.uploaded_ranges, start, end)) {
 			throw new ConflictException('Range overlaps existing data');
 		}
 
 		await this.chunks.writeChunkAt({
-			body: input.stream,
+			body: input.file.stream,
 			tmpPath: video.tmp_path,
 			start,
 			end,
 			totalSize: Number(video.total_size),
 			length: input.chunk.length,
 		});
-
-		const merged: UploadedRange[] = mergeRanges([...video.uploaded_ranges, { start, end }]);
-		const nextOffset = calcOffsetFromRanges(merged);
-		video = await this.videoRepo.advanceProgress(video.id, nextOffset, merged);
-
-		const base = this.baseResult(videoId, video, nextOffset);
-
-		if (base.isComplete) {
-			this.safeAdvance(videoId);
-			const fresh = await this.videoRepo.findById(videoId);
-			return {
-				...base,
-				video: fresh,
-				location: fresh?.phase === 'completed' ? `/videos/${videoId}` : `/videos/uploads/${videoId}`,
-			};
-		}
-
-		return base;
+		await input.file.formParsePromise;
+		return mergeRanges([...video.uploaded_ranges, { start, end }]);
 	}
 
 	async getStatus(sessionId: string) {

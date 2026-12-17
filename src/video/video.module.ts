@@ -11,15 +11,20 @@ import { VideoRepository } from './video.repoistory';
 import { FormidableTimingProbe } from '../common/testing/formidable-timing-probe';
 import { ResumeUploadsUsecase } from './usecase/resume-uploads/resume-uploads.usecase';
 import { WorkflowRunnerService } from './services/workflow-runner.service';
+import { VideoUploadActivityService } from './services/video-upload-activity.service';
+import { FailStaleUploadsCron } from './usecase/fail-stale-uploads/fail-stale-uploads.cron';
+import { FailStaleUploadsUsecase } from './usecase/fail-stale-uploads/fail-stale-uploads.usecase';
 
 @Module({
-	controllers: [GetVideoController, UploadVideoController],
+	controllers: [GetVideoController, UploadVideoController, FailStaleUploadsCron],
 	providers: [
 		S3VideoStorageAdapter,
 		ChunkUploadService,
 		VideoStorageService,
 		VideoTranscoderService,
 		WorkflowRunnerService,
+		VideoUploadActivityService,
+		FailStaleUploadsUsecase,
 		GetVideoUsecase,
 		ResumeUploadsUsecase,
 		UploadVideoUsecase,

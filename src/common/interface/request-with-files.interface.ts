@@ -8,5 +8,6 @@ export interface RequestWithFile extends Request {
 		formParsePromise: Promise<[Fields<string>, Files<string>]>;
 		filename?: string;
 		metadataPromise: Promise<void>;
+		abort: () => void;
 	};
 }
