@@ -40,7 +40,7 @@ export class GetInterviewTranscriptionByVideoIdUsecase implements UsecaseInterfa
 		if (transcription.status === 'done' && transcription.s3_transcription_key) {
 			transcription_url = await this.s3VideoStorageAdapter.getPresignedUrl(transcription.s3_transcription_key, {
 				asAttachmentName: this.extractFileName(transcription.s3_transcription_key),
-				responseContentType: 'application/json',
+				responseContentType: 'text/plain; charset=utf-8',
 				bucket: S3PresignedUrlBucket.VIDEOS_HOT,
 			});
 		}

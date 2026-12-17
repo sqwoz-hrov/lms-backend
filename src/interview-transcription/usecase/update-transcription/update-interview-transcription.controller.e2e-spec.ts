@@ -133,8 +133,10 @@ describe('[E2E] Update interview transcription usecase', () => {
 		const admin = await createTestAdmin(usersRepo);
 		const video = await createTestVideoRecord(videosRepo, admin.id);
 		const storageKey = `transcriptions/${randomUUID()}.json`;
-		const originalContent = '1\n00:00:00,000 --> 00:00:05,000\nSPEAKER_00: Hello\n';
-		const updatedContent = '1\n00:00:00,000 --> 00:00:05,000\nSPEAKER_00: Updated hello\n';
+		const originalContent =
+			'1\r\n00:00:00,752 --> 00:00:05,875\r\nSPEAKER_01: Почему сложно?\r\n\r\n' +
+			'2\r\n00:00:05,936 --> 00:00:06,776\r\nСледующая реплика\r\n';
+		const updatedContent = originalContent.replace('Почему сложно?', 'Исправлено\r\nПродолжение');
 
 		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id, {
 			s3_transcription_key: storageKey,
@@ -143,7 +145,7 @@ describe('[E2E] Update interview transcription usecase', () => {
 
 		const res = await sdk.updateTranscription({
 			params: { transcription_id: transcription.id },
-			content: updatedContent,
+			content: 'Исправлено\nПродолжение',
 			userMeta: { isAuth: true, isWrongAccessJwt: false, userId: admin.id },
 		});
 
@@ -155,9 +157,17 @@ describe('[E2E] Update interview transcription usecase', () => {
 		expect(res.body.transcription_url).to.be.a('string');
 
 		const storedContent = await s3StorageAdapter.getTranscriptionContent(storageKey);
-		expect(storedContent).to.equal(updatedContent);
+		expect(storedContent.content).to.equal(updatedContent);
 
 		const stored = await transcriptionsRepo.findById(transcription.id);
 		expect(stored?.updated_at.getTime()).to.be.greaterThan(transcription.updated_at.getTime());
+
+		const invalidEdit = await sdk.updateTranscription({
+			params: { transcription_id: transcription.id },
+			content: 'Текст\n\nЛишний блок',
+			userMeta: { isAuth: true, isWrongAccessJwt: false, userId: admin.id },
+		});
+		expect(invalidEdit.status).to.equal(HttpStatus.BAD_REQUEST);
+		expect((await s3StorageAdapter.getTranscriptionContent(storageKey)).content).to.equal(updatedContent);
 	});
 });
