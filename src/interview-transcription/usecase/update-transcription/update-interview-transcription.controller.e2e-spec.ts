@@ -129,7 +129,7 @@ describe('[E2E] Update interview transcription usecase', () => {
 		expect(res.status).to.equal(HttpStatus.BAD_REQUEST);
 	});
 
-	it("allows admin to edit his own transcription and stores updated content", async () => {
+	it('allows admin to edit his own transcription and stores updated content', async () => {
 		const admin = await createTestAdmin(usersRepo);
 		const video = await createTestVideoRecord(videosRepo, admin.id);
 		const storageKey = `transcriptions/${randomUUID()}.json`;
@@ -177,11 +177,17 @@ describe('[E2E] Update interview transcription usecase', () => {
 		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id);
 		const userMeta = { isAuth: true, isWrongAccessJwt: false, userId: admin.id } as const;
 
-		const named = await sdk.renameTranscription({ params: { id: transcription.id, name: '  Интервью по Python  ' }, userMeta });
+		const named = await sdk.renameTranscription({
+			params: { id: transcription.id, name: '  Интервью по Python  ' },
+			userMeta,
+		});
 		expect(named.status).to.equal(HttpStatus.NO_CONTENT);
 		expect((await transcriptionsRepo.findById(transcription.id))?.name).to.equal('Интервью по Python');
 
-		const invalid = await sdk.renameTranscription({ params: { id: transcription.id, name: 'a'.repeat(201) }, userMeta });
+		const invalid = await sdk.renameTranscription({
+			params: { id: transcription.id, name: 'a'.repeat(201) },
+			userMeta,
+		});
 		expect(invalid.status).to.equal(HttpStatus.BAD_REQUEST);
 
 		const reset = await sdk.renameTranscription({ params: { id: transcription.id, name: '  ' }, userMeta });
