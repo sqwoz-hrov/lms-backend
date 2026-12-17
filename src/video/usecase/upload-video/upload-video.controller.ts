@@ -46,17 +46,6 @@ export class UploadVideoController {
 		if (!file?.stream) {
 			throw new BadRequestException('File stream is missing');
 		}
-		try {
-			await file.metadataPromise;
-		} catch (err) {
-			if (err instanceof Error) throw err;
-			throw new BadRequestException('Uploaded file is not valid');
-		}
-
-		const filename = file.filename;
-		if (!filename) {
-			throw new BadRequestException('Filename is required');
-		}
 
 		const declaredLength = cr.end - cr.start + 1;
 		if (chunkSize && chunkSize !== declaredLength) {
@@ -68,15 +57,13 @@ export class UploadVideoController {
 		const result = await this.uploadVideoUsecase.execute({
 			userId: user.id,
 			sessionId: sessionIdHeader,
-			stream: file.stream,
+			file,
 			chunk: {
 				range: { start: cr.start, end: cr.end },
 				totalSize: cr.total,
 				length: declaredLength,
 				chunkSize,
 			},
-			formParsePromise: file.formParsePromise,
-			filename,
 		});
 
 		res.setHeader('Upload-Session-Id', result.sessionId);

@@ -4,6 +4,7 @@ import { VideoRepository } from '../../video.repoistory';
 import { WorkflowRunnerService } from '../../services/workflow-runner.service';
 import { calcOffsetFromRanges } from '../../utils/calc-offset-from-ranges';
 import type { Video } from '../../video.entity';
+import { STALE_UPLOAD_AGE_MS } from '../../utils/constants';
 
 @Injectable()
 export class ResumeUploadsUsecase implements OnModuleInit {
@@ -30,7 +31,10 @@ export class ResumeUploadsUsecase implements OnModuleInit {
 			v => calcOffsetFromRanges(v.uploaded_ranges) === Number(v.total_size) && v.tmp_path && fs.existsSync(v.tmp_path),
 		);
 
-		const stuck: Video[] = [...converting, ...hashing, ...uploading, ...fullyReceived];
+		const cutoff = Date.now() - STALE_UPLOAD_AGE_MS;
+		const stuck = [...converting, ...hashing, ...uploading, ...fullyReceived].filter(
+			v => Number(v.updated_at) >= cutoff,
+		);
 
 		if (!stuck.length) {
 			this.logger.log('No stuck uploads to resume.');

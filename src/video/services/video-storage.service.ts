@@ -11,6 +11,7 @@ export type UploadLocalFileInput = {
 	contentLength: number;
 	checksumBase64?: string;
 	metadata?: Record<string, string>;
+	signal?: AbortSignal;
 };
 
 export type UploadLocalFileResult = {
@@ -35,7 +36,9 @@ export class VideoStorageService {
 			hashHex,
 		});
 
-		const head = await this.s3Storage.headHotObject({ key: hotKey }).catch(() => null);
+		const signal = input.signal;
+		const head = await this.s3Storage.headHotObject({ key: hotKey, signal }).catch(() => null);
+		signal?.throwIfAborted();
 		if (head?.exists) {
 			return {
 				storageKey: hotKey,
@@ -44,8 +47,8 @@ export class VideoStorageService {
 			};
 		}
 
-		const rsHot = fs.createReadStream(input.localPath, { highWaterMark: 1024 * 1024 });
-		const rsCold = fs.createReadStream(input.localPath, { highWaterMark: 1024 * 1024 });
+		const rsHot = fs.createReadStream(input.localPath, { highWaterMark: 1024 * 1024, signal });
+		const rsCold = fs.createReadStream(input.localPath, { highWaterMark: 1024 * 1024, signal });
 
 		const hotUpload = this.s3Storage.uploadStreamToHot({
 			key: hotKey,
@@ -54,6 +57,7 @@ export class VideoStorageService {
 			contentLength: input.contentLength,
 			checksumBase64: input.checksumBase64,
 			metadata: input.metadata,
+			signal,
 		});
 
 		const coldUpload = this.s3Storage.uploadStreamToCold({
@@ -63,11 +67,11 @@ export class VideoStorageService {
 			contentLength: input.contentLength,
 			checksumBase64: input.checksumBase64,
 			metadata: input.metadata,
+			signal,
 		});
 
 		try {
-			const hotRes = await hotUpload;
-			await coldUpload;
+			const [hotRes] = await Promise.all([hotUpload, coldUpload]);
 
 			return {
 				storageKey: hotRes.storageKey ?? hotKey,
@@ -86,10 +90,12 @@ export class VideoStorageService {
 		videoId: string;
 		localPath: string;
 		metadata?: Record<string, string>;
+		signal?: AbortSignal;
 	}): Promise<{ storageKey: string }> {
 		const key = buildTranscriptionAudioStorageKey(input.videoId);
-		const stream = fs.createReadStream(input.localPath, { highWaterMark: 1024 * 1024 });
+		input.signal?.throwIfAborted();
 		const contentLength = fs.statSync(input.localPath).size;
+		const stream = fs.createReadStream(input.localPath, { highWaterMark: 1024 * 1024, signal: input.signal });
 
 		try {
 			return await this.s3Storage.uploadStreamToTranscriptionAudio({
@@ -98,6 +104,7 @@ export class VideoStorageService {
 				contentType: 'audio/wav',
 				contentLength,
 				metadata: input.metadata,
+				signal: input.signal,
 			});
 		} catch (err) {
 			this.logger.error(`Failed to upload transcription audio for video ${input.videoId}`, err as Error);
@@ -112,7 +119,7 @@ export class VideoStorageService {
 			const anyStream = stream;
 			const destroyed = Boolean(anyStream.destroyed);
 			if (!destroyed) {
-				stream.destroy(new Error('cleanup'));
+				stream.destroy();
 				this.logger.debug(`Stream ${label} destroyed during cleanup`);
 				return true;
 			}

@@ -1,7 +1,7 @@
 import { Inject } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import { DatabaseProvider } from '../infra/db/db.provider';
-import { NewVideo, UploadedRange, Video, VideoAggregation, VideoTable, VideoUpdate } from './video.entity';
+import { NewVideo, UploadedRange, UploadPhase, Video, VideoAggregation, VideoUpdate } from './video.entity';
 
 export class VideoRepository {
 	private readonly connection: Kysely<VideoAggregation>;
@@ -31,91 +31,22 @@ export class VideoRepository {
 		});
 	}
 
-	async update(id: string, updates: VideoUpdate): Promise<Video | undefined> {
-		return await this.connection.transaction().execute(async trx => {
-			const locked = await trx
-				.selectFrom('video')
-				.selectAll()
-				.where('id', '=', id)
-				.forUpdate()
-				.limit(1)
-				.executeTakeFirst();
-
-			if (!locked) {
-				return undefined;
-			}
-
-			const uploadedRangesUpdates = {
-				uploaded_ranges: sql<UploadedRange[]>`${JSON.stringify(updates.uploaded_ranges)}`,
-			};
-
-			const res = await trx
-				.updateTable('video')
-				.set({
-					...updates,
-					...(updates.uploaded_ranges ? uploadedRangesUpdates : {}),
-				})
-				.where('id', '=', id)
-				.returningAll()
-				.executeTakeFirst();
-
-			return res;
-		});
+	async update(id: string, updates: VideoUpdate, expectedPhase: UploadPhase): Promise<Video | undefined> {
+		const uploadedRanges = updates.uploaded_ranges;
+		return this.connection
+			.updateTable('video')
+			.set({
+				...updates,
+				...(uploadedRanges ? { uploaded_ranges: sql<UploadedRange[]>`${JSON.stringify(uploadedRanges)}` } : {}),
+			})
+			.where('id', '=', id)
+			.where('phase', '=', expectedPhase)
+			.returningAll()
+			.executeTakeFirst();
 	}
 
-	async setPhase(id: string, phase: VideoTable['phase']): Promise<Video> {
-		return await this.connection.transaction().execute(async trx => {
-			// Acquire pessimistic lock
-			const existing = await trx
-				.selectFrom('video')
-				.selectAll()
-				.where('id', '=', id)
-				.forUpdate()
-				.limit(1)
-				.executeTakeFirst();
-
-			if (!existing) {
-				throw new Error('Session not found');
-			}
-
-			const res = await trx.updateTable('video').set({ phase }).where('id', '=', id).returningAll().executeTakeFirst();
-
-			if (!res) {
-				throw new Error('Concurrent update (phase)');
-			}
-
-			return res;
-		});
-	}
-
-	async setChecksum(id: string, checksum_sha256_base64: VideoTable['checksum_sha256_base64']): Promise<Video> {
-		return await this.connection.transaction().execute(async trx => {
-			// Acquire pessimistic lock
-			const existing = await trx
-				.selectFrom('video')
-				.selectAll()
-				.where('id', '=', id)
-				.forUpdate()
-				.limit(1)
-				.executeTakeFirst();
-
-			if (!existing) {
-				throw new Error('Session not found');
-			}
-
-			const res = await trx
-				.updateTable('video')
-				.set({ checksum_sha256_base64 })
-				.where('id', '=', id)
-				.returningAll()
-				.executeTakeFirst();
-
-			if (!res) {
-				throw new Error('Concurrent update (checksum)');
-			}
-
-			return res;
-		});
+	async setPhase(id: string, phase: UploadPhase, expectedPhase: UploadPhase): Promise<Video | undefined> {
+		return this.update(id, { phase }, expectedPhase);
 	}
 
 	async deleteById(id: string): Promise<void> {
@@ -125,41 +56,29 @@ export class VideoRepository {
 	/**
 	 * Атомарно фиксирует прогресс (offset + слитые диапазоны).
 	 */
-	async advanceProgress(id: string, nextOffset: number, mergedRanges: UploadedRange[]): Promise<Video> {
-		return await this.connection.transaction().execute(async trx => {
-			// Acquire pessimistic lock
-			const existing = await trx
-				.selectFrom('video')
-				.selectAll()
-				.where('id', '=', id)
-				.forUpdate()
-				.limit(1)
-				.executeTakeFirst();
+	async advanceProgress(id: string, nextOffset: number, mergedRanges: UploadedRange[]): Promise<Video | undefined> {
+		return this.update(id, { upload_offset: String(nextOffset), uploaded_ranges: mergedRanges }, 'receiving');
+	}
 
-			if (!existing) {
-				throw new Error('Session not found');
-			}
+	async failStaleUploads(cutoffMs: number): Promise<Video[]> {
+		return this.connection
+			.updateTable('video')
+			.set({ phase: 'failed' })
+			.where('phase', 'in', ['receiving', 'converting', 'hashing', 'uploading_s3'])
+			.where('tmp_path', 'is not', null)
+			.where('updated_at', '<', String(cutoffMs))
+			.returningAll()
+			.execute();
+	}
 
-			const uploadedRangesUpdates = {
-				uploaded_ranges: sql<UploadedRange[]>`${JSON.stringify(mergedRanges)}`,
-			};
-
-			const res = await trx
-				.updateTable('video')
-				.set({
-					upload_offset: String(nextOffset),
-					...uploadedRangesUpdates,
-				})
-				.where('id', '=', id)
-				.returningAll()
-				.executeTakeFirst();
-
-			if (!res) {
-				throw new Error('Concurrent update (progress)');
-			}
-
-			return res;
-		});
+	async findFailedUploadIds(ids: string[]): Promise<string[]> {
+		const failed = await this.connection
+			.selectFrom('video')
+			.select('id')
+			.where('id', 'in', ids)
+			.where('phase', '=', 'failed')
+			.execute();
+		return failed.map(video => video.id);
 	}
 
 	async findById(id: string): Promise<Video | undefined> {

@@ -7,7 +7,7 @@ import { VideoRepository } from '../video.repoistory';
 export class HashingHandler implements PhaseHandler {
 	constructor(private readonly videoRepo: VideoRepository) {}
 
-	async handle(video: Video): Promise<PhaseHandleResult> {
+	async handle(video: Video, signal: AbortSignal): Promise<PhaseHandleResult> {
 		// Idempotent: if checksum already exists, just advance
 		if (video.checksum_sha256_base64) {
 			return { kind: 'advance', nextPhase: 'uploading_s3' };
@@ -17,8 +17,10 @@ export class HashingHandler implements PhaseHandler {
 			throw new Error(`Tmp file missing for checksum (video ${video.id})`);
 		}
 
-		const checksum = await sha256File(video.converted_tmp_path);
-		await this.videoRepo.setChecksum(video.id, checksum);
+		const checksum = await sha256File(video.converted_tmp_path, signal);
+		signal.throwIfAborted();
+		const updated = await this.videoRepo.update(video.id, { checksum_sha256_base64: checksum }, 'hashing');
+		if (!updated) return { kind: 'terminal' };
 
 		return { kind: 'advance', nextPhase: 'uploading_s3' };
 	}

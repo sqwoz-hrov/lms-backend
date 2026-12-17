@@ -14,7 +14,7 @@ export class UploadingS3Handler implements PhaseHandler {
 		private readonly transcoder: VideoTranscoderService,
 	) {}
 
-	async handle(video: Video): Promise<PhaseHandleResult> {
+	async handle(video: Video, signal: AbortSignal): Promise<PhaseHandleResult> {
 		const localPath = video.converted_tmp_path;
 		if (!localPath || !fs.existsSync(localPath)) {
 			throw new Error(`Tmp file missing for upload (video ${video.id})`);
@@ -25,6 +25,7 @@ export class UploadingS3Handler implements PhaseHandler {
 		}
 
 		const detected = await detectVideoMime(localPath);
+		signal.throwIfAborted();
 		const desiredMime = detected?.mime ?? (video.mime_type || 'application/octet-stream');
 		const desiredFilename = detected?.ext ? ensureFilenameExt(video.filename, detected.ext) : video.filename;
 
@@ -32,13 +33,18 @@ export class UploadingS3Handler implements PhaseHandler {
 		const nameChanged = desiredFilename !== video.filename;
 
 		if (mimeChanged || nameChanged) {
-			await this.videoRepo.update(video.id, {
-				user_id: video.user_id,
-				filename: desiredFilename,
-				mime_type: desiredMime,
-				total_size: video.total_size,
-			});
-			video = (await this.videoRepo.findById(video.id)) || video;
+			const updated = await this.videoRepo.update(
+				video.id,
+				{
+					user_id: video.user_id,
+					filename: desiredFilename,
+					mime_type: desiredMime,
+					total_size: video.total_size,
+				},
+				'uploading_s3',
+			);
+			if (!updated) return { kind: 'terminal' };
+			video = updated;
 		}
 
 		if (!video.storage_key) {
@@ -53,18 +59,24 @@ export class UploadingS3Handler implements PhaseHandler {
 				contentLength: size,
 				checksumBase64: video.checksum_sha256_base64,
 				metadata: { userId: video.user_id },
+				signal,
 			});
 
-			await this.videoRepo.update(video.id, {
-				user_id: video.user_id,
-				filename: video.filename,
-				mime_type: video.mime_type,
-				total_size: video.total_size,
-				storage_key: storeRes.storageKey,
-				checksum_sha256_base64: video.checksum_sha256_base64,
-			});
-
-			video = (await this.videoRepo.findById(video.id)) || video;
+			signal.throwIfAborted();
+			const updated = await this.videoRepo.update(
+				video.id,
+				{
+					user_id: video.user_id,
+					filename: video.filename,
+					mime_type: video.mime_type,
+					total_size: video.total_size,
+					storage_key: storeRes.storageKey,
+					checksum_sha256_base64: video.checksum_sha256_base64,
+				},
+				'uploading_s3',
+			);
+			if (!updated) return { kind: 'terminal' };
+			video = updated;
 		}
 
 		if (!video.transcription_audio_storage_key) {
@@ -72,13 +84,21 @@ export class UploadingS3Handler implements PhaseHandler {
 				videoId: video.id,
 				localPath: audioLocalPath,
 				metadata: { userId: video.user_id },
+				signal,
 			});
 
-			await this.videoRepo.update(video.id, {
-				transcription_audio_storage_key: audioUploadResult.storageKey,
-			});
+			signal.throwIfAborted();
+			const updated = await this.videoRepo.update(
+				video.id,
+				{
+					transcription_audio_storage_key: audioUploadResult.storageKey,
+				},
+				'uploading_s3',
+			);
+			if (!updated) return { kind: 'terminal' };
 		}
 
+		signal.throwIfAborted();
 		if (localPath && fs.existsSync(localPath)) {
 			fs.unlinkSync(localPath);
 		}
