@@ -7,6 +7,7 @@ This document enumerates the high-level domain agents that compose the `lms-back
 - **User Agent** – coordinates user onboarding, authentication, refresh tokens, and general profile management; hooks into `src/user` and relies on guards/middleware wired through `ConfigModule`.
 - **Interview Agent** – manages interview creation, scheduling, and lifecycle events (`src/interview`); it delegates transcription orchestration to the `Interview Transcription Agent`.
 - **Interview Transcription Agent** – runs transcription jobs (`src/interview-transcription`) and exposes reporting via `InterviewTranscriptionReportModule`; interacts with `tensordock` configuration values when `InterviewModule` dispatches a job.
+  - An admin can edit their own completed transcription with `PUT /interview-transcriptions/:transcription_id` and `{ line_id, content }`, or delete a cue with `DELETE /interview-transcriptions/:transcription_id/cues/:line_id`. Both return the updated transcription and its download URL. Remaining cue IDs stay stable for report links.
 - **Journal Record Agent** – stores and queries journal entries (`src/journal-record`) for audits and audit trail features.
 - **Markdown Content Agent** – controls the curated markdown blocks served to clients (`src/markdown-content`).
 - **Material Agent** – handles curriculum, learning resources, and material bundles (`src/material`).

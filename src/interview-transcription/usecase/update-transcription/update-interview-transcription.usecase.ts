@@ -13,8 +13,7 @@ import { UpdateInterviewTranscriptionDto } from '../../dto/update-interview-tran
 import { GetInterviewTranscriptionDto } from '../../dto/get-interview-transcription.dto';
 import { InterviewTranscriptionRepository } from '../../interview-transcription.repository';
 import { S3PresignedUrlBucket, S3VideoStorageAdapter } from '../../../video/adapters/s3-video-storage.adapter';
-
-import { replaceSrtCueText } from '../../utils/replace-srt-cue-text';
+import { deleteSrtCue, replaceSrtCueText } from '../../utils/srt-cues';
 
 @Injectable()
 export class UpdateInterviewTranscriptionUsecase implements UsecaseInterface {
@@ -32,14 +31,32 @@ export class UpdateInterviewTranscriptionUsecase implements UsecaseInterface {
 		body: UpdateInterviewTranscriptionDto;
 		user: UserWithSubscriptionTier;
 	}): Promise<InterviewTranscriptionResponseDto> {
-		const transcription = await this.findOwnedTranscription(params.transcription_id, user);
+		return await this.changeCue(params.transcription_id, user, content =>
+			replaceSrtCueText(content, body.line_id, body.content),
+		);
+	}
+
+	async deleteCue(
+		id: string,
+		lineId: number,
+		user: UserWithSubscriptionTier,
+	): Promise<InterviewTranscriptionResponseDto> {
+		return await this.changeCue(id, user, content => deleteSrtCue(content, lineId));
+	}
+
+	private async changeCue(
+		id: string,
+		user: UserWithSubscriptionTier,
+		changeContent: (content: string) => string,
+	): Promise<InterviewTranscriptionResponseDto> {
+		const transcription = await this.findOwnedTranscription(id, user);
 		if (transcription.status !== 'done' || !transcription.s3_transcription_key) {
 			throw new BadRequestException('Редактировать можно только готовую транскрибацию');
 		}
 
 		const key = transcription.s3_transcription_key;
 		const { content, eTag } = await this.s3VideoStorageAdapter.getTranscriptionContent(key);
-		const editedContent = replaceSrtCueText(content, body.line_id, body.content);
+		const editedContent = changeContent(content);
 
 		const transcription_url = await this.s3VideoStorageAdapter.getPresignedUrl(key, {
 			asAttachmentName: this.extractFileName(key),

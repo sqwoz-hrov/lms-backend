@@ -1,9 +1,10 @@
-import { Body, Controller, HttpCode, HttpStatus, Param, Patch, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Param, Patch, Put, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { RequestWithUser } from '../../../common/interface/request-with-user.interface';
 import { Roles } from '../../../common/nest/decorators/roles.decorator';
 import { Route } from '../../../common/nest/decorators/route.decorator';
 import { InterviewTranscriptionResponseDto } from '../../dto/interview-transcription-response.dto';
+import { DeleteInterviewTranscriptionCueDto } from '../../dto/delete-interview-transcription-cue.dto';
 import { GetInterviewTranscriptionDto } from '../../dto/get-interview-transcription.dto';
 import { RenameInterviewTranscriptionDto } from '../../dto/rename-interview-transcription.dto';
 import { UpdateInterviewTranscriptionDto } from '../../dto/update-interview-transcription.dto';
@@ -42,6 +43,19 @@ export class UpdateInterviewTranscriptionController {
 		@Req() req: RequestWithUser,
 	): Promise<InterviewTranscriptionResponseDto> {
 		return await this.usecase.execute({ params, body, user: req.user });
+	}
+
+	@Route({
+		summary: 'Удаляет реплику из транскрибации интервью',
+		responseType: InterviewTranscriptionResponseDto,
+	})
+	@Delete(':transcription_id/cues/:line_id')
+	@HttpCode(HttpStatus.OK)
+	async deleteCue(
+		@Param() params: DeleteInterviewTranscriptionCueDto,
+		@Req() req: RequestWithUser,
+	): Promise<InterviewTranscriptionResponseDto> {
+		return await this.usecase.deleteCue(params.transcription_id, params.line_id, req.user);
 	}
 
 	@Route({

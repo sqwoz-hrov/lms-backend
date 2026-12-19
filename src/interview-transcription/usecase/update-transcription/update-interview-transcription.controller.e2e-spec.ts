@@ -171,6 +171,44 @@ describe('[E2E] Update interview transcription usecase', () => {
 		expect((await s3StorageAdapter.getTranscriptionContent(storageKey)).content).to.equal(updatedContent);
 	});
 
+	it('removes one stored cue only for the owning admin', async () => {
+		const admin = await createTestAdmin(usersRepo);
+		const otherAdmin = await createTestAdmin(usersRepo);
+		const user = await createTestUser(usersRepo);
+		const video = await createTestVideoRecord(videosRepo, admin.id);
+		const storageKey = `transcriptions/${randomUUID()}.srt`;
+		const first = '1\n00:00:00,752 --> 00:00:05,875\nSPEAKER_01: Первая реплика';
+		const second = '2\n00:00:05,936 --> 00:00:06,776\nSPEAKER_01: Лишняя реплика';
+		const third = '3\n00:00:06,816 --> 00:00:11,220\nSPEAKER_00: Третья реплика';
+		const originalContent = [first, second, third].join('\n\n') + '\n';
+		const transcription = await createTestInterviewTranscription(transcriptionsRepo, video.id, {
+			s3_transcription_key: storageKey,
+		});
+		await s3StorageAdapter.saveTranscriptionContent(storageKey, originalContent);
+		const params = { id: transcription.id, lineId: 2 };
+
+		for (const [userId, status] of [
+			[user.id, HttpStatus.UNAUTHORIZED],
+			[otherAdmin.id, HttpStatus.FORBIDDEN],
+		] as const) {
+			const response = await sdk.deleteCue({ params, userMeta: { isAuth: true, isWrongAccessJwt: false, userId } });
+			expect(response.status).to.equal(status);
+		}
+		expect((await s3StorageAdapter.getTranscriptionContent(storageKey)).content).to.equal(originalContent);
+
+		const userMeta = { isAuth: true, isWrongAccessJwt: false, userId: admin.id } as const;
+		const invalid = await sdk.deleteCue({ params: { ...params, lineId: 0 }, userMeta });
+		expect(invalid.status).to.equal(HttpStatus.BAD_REQUEST);
+
+		const response = await sdk.deleteCue({ params, userMeta });
+		expect(response.status).to.equal(HttpStatus.OK);
+		if (response.status !== HttpStatus.OK) throw new Error('Failed to delete cue');
+		expect(response.body.transcription_url).to.be.a('string');
+		expect((await s3StorageAdapter.getTranscriptionContent(storageKey)).content).to.equal(
+			first + '\n\n' + third + '\n',
+		);
+	});
+
 	it('allows the owning admin to name a transcription and restore the filename fallback', async () => {
 		const admin = await createTestAdmin(usersRepo);
 		const video = await createTestVideoRecord(videosRepo, admin.id);

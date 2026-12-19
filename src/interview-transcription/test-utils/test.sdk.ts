@@ -119,6 +119,14 @@ export class InterviewTranscriptionsTestSdk implements ValidateSDK<InterviewTran
 		});
 	}
 
+	async deleteCue({ params, userMeta }: { params: { id: string; lineId: number }; userMeta: UserMeta }) {
+		return await this.httpClient.request<InterviewTranscriptionResponseDto>({
+			path: `/interview-transcriptions/${params.id}/cues/${params.lineId}`,
+			method: 'DELETE',
+			userMeta,
+		});
+	}
+
 	async updateTranscription({
 		userMeta,
 		params,
